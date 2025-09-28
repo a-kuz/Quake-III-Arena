@@ -1,0 +1,192 @@
+# Makefile for Quake III Arena on Apple Silicon
+# Supports both Intel (x86_64) and Apple Silicon (arm64) architectures
+
+# Determine architecture
+UNAME_M := $(shell uname -m)
+ifeq ($(UNAME_M),arm64)
+    ARCH=arm64
+    ARCH_DEFINES=-D__aarch64__
+else
+    ARCH=x86_64
+    ARCH_DEFINES=-D__x86_64__
+endif
+
+# Base compiler settings
+CC=clang
+CXX=clang++
+OBJC=clang
+
+# Architecture-specific flags
+ifeq ($(ARCH),arm64)
+    ARCH_CFLAGS=-arch arm64 -mcpu=apple-a14
+    METAL_SUPPORT=1
+else
+    ARCH_CFLAGS=-arch x86_64 -msse2
+    METAL_SUPPORT=0
+endif
+
+# Common flags
+CFLAGS=-O3 -ffast-math -funroll-loops -fomit-frame-pointer -fno-strict-aliasing
+CFLAGS+=-Wall -Wno-unused-function -Wno-unused-variable
+CFLAGS+=-DMACOS_X -DNDEBUG $(ARCH_DEFINES)
+CFLAGS+=$(ARCH_CFLAGS)
+
+# Metal support for Apple Silicon
+ifeq ($(METAL_SUPPORT),1)
+    CFLAGS+=-DMETAL_RENDERER
+    FRAMEWORKS+=-framework Metal -framework MetalKit
+endif
+
+# Standard frameworks
+FRAMEWORKS+=-framework OpenGL -framework AppKit -framework Foundation
+FRAMEWORKS+=-framework IOKit -framework ApplicationServices
+
+# Include directories
+INCLUDES=-I../game -I../cgame -I../ui -I../qcommon -I../renderer -I../botlib -I../client -I../server
+
+# Source files
+MACOSX_SOURCES = \
+    macosx_sys.m \
+    macosx_input.m \
+    macosx_snddma.m \
+    macosx_sndcore.m \
+    Q3Controller.m
+
+# Renderer sources
+RENDERER_SOURCES = \
+    macosx_glimp.m \
+    macosx_display.m \
+    macosx_timers.m
+
+# Metal renderer sources (Apple Silicon only)
+ifeq ($(METAL_SUPPORT),1)
+    RENDERER_SOURCES += \
+        macosx_metal.m \
+        macosx_glimp_metal.m
+endif
+
+# VM sources
+VM_SOURCES = \
+    ../qcommon/vm.c \
+    ../qcommon/vm_interpreted.c
+
+ifeq ($(ARCH),arm64)
+    VM_SOURCES += vm_arm64.c
+else
+    VM_SOURCES += ../unix/vm_x86.c
+endif
+
+# Game logic sources
+GAME_SOURCES = \
+    ../qcommon/common.c \
+    ../qcommon/cvar.c \
+    ../qcommon/files.c \
+    ../qcommon/md4.c \
+    ../qcommon/net_chan.c \
+    ../qcommon/huffman.c
+
+# Client sources
+CLIENT_SOURCES = \
+    ../client/cl_cgame.c \
+    ../client/cl_cin.c \
+    ../client/cl_console.c \
+    ../client/cl_input.c \
+    ../client/cl_keys.c \
+    ../client/cl_main.c \
+    ../client/cl_net_chan.c \
+    ../client/cl_parse.c \
+    ../client/cl_scrn.c \
+    ../client/cl_ui.c \
+    ../client/snd_adpcm.c \
+    ../client/snd_dma.c \
+    ../client/snd_mem.c \
+    ../client/snd_mix.c
+
+# Renderer sources
+RENDERER_CORE_SOURCES = \
+    ../renderer/tr_animation.c \
+    ../renderer/tr_backend.c \
+    ../renderer/tr_bsp.c \
+    ../renderer/tr_cmds.c \
+    ../renderer/tr_curve.c \
+    ../renderer/tr_flares.c \
+    ../renderer/tr_font.c \
+    ../renderer/tr_image.c \
+    ../renderer/tr_init.c \
+    ../renderer/tr_light.c \
+    ../renderer/tr_main.c \
+    ../renderer/tr_marks.c \
+    ../renderer/tr_mesh.c \
+    ../renderer/tr_model.c \
+    ../renderer/tr_noise.c \
+    ../renderer/tr_scene.c \
+    ../renderer/tr_shade.c \
+    ../renderer/tr_shade_calc.c \
+    ../renderer/tr_shader.c \
+    ../renderer/tr_shadows.c \
+    ../renderer/tr_sky.c \
+    ../renderer/tr_surface.c \
+    ../renderer/tr_world.c
+
+# Server sources
+SERVER_SOURCES = \
+    ../server/sv_bot.c \
+    ../server/sv_ccmds.c \
+    ../server/sv_client.c \
+    ../server/sv_game.c \
+    ../server/sv_init.c \
+    ../server/sv_main.c \
+    ../server/sv_net_chan.c \
+    ../server/sv_snapshot.c \
+    ../server/sv_world.c
+
+# All sources
+ALL_SOURCES = $(MACOSX_SOURCES) $(RENDERER_SOURCES) $(VM_SOURCES) \
+              $(GAME_SOURCES) $(CLIENT_SOURCES) $(RENDERER_CORE_SOURCES) \
+              $(SERVER_SOURCES)
+
+# Object files
+OBJECTS = $(patsubst %.c,build/%.o,$(patsubst %.m,build/%.o,$(ALL_SOURCES)))
+
+# Output
+TARGET = Quake3-AppleSilicon
+
+# Build rules
+all: $(TARGET)
+
+$(TARGET): $(OBJECTS)
+	$(CC) $(ARCH_CFLAGS) -o $@ $^ $(FRAMEWORKS)
+
+build/%.o: %.c
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) $(INCLUDES) -c $< -o $@
+
+build/%.o: %.m
+	@mkdir -p $(dir $@)
+	$(OBJC) $(CFLAGS) $(INCLUDES) -c $< -o $@
+
+clean:
+	rm -rf build $(TARGET)
+
+# Architecture-specific builds
+arm64:
+	$(MAKE) ARCH=arm64
+
+x86_64:
+	$(MAKE) ARCH=x86_64
+
+# Universal binary
+universal: clean
+	$(MAKE) ARCH=arm64
+	mv $(TARGET) $(TARGET)-arm64
+	$(MAKE) ARCH=x86_64
+	mv $(TARGET) $(TARGET)-x86_64
+	lipo -create $(TARGET)-arm64 $(TARGET)-x86_64 -output $(TARGET)
+	rm $(TARGET)-arm64 $(TARGET)-x86_64
+
+install: $(TARGET)
+	mkdir -p /Applications/Quake3.app/Contents/MacOS
+	cp $(TARGET) /Applications/Quake3.app/Contents/MacOS/
+	cp Info.plist /Applications/Quake3.app/Contents/
+
+.PHONY: all clean arm64 x86_64 universal install

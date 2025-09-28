@@ -26,6 +26,11 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 #include <OpenGL/glext.h>
 #endif
 
+// Metal renderer support for Apple Silicon
+#ifdef METAL_RENDERER
+#include "macosx_metal.h"
+#endif
+
 // This can be defined to use the CGLMacro.h support which avoids looking up
 // the current context.
 //#define USE_CGLMACROS
@@ -35,3 +40,9 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 #define cgl_ctx glw_state._cgl_ctx
 #include <OpenGL/CGLMacro.h>
 #endif
+
+// Function declarations for renderer selection
+qboolean GLimp_Init_Metal(void);
+void GLimp_Shutdown_Metal(void);
+void GLimp_EndFrame_Metal(void);
+void GLimp_LogComment_Metal(char *comment);
